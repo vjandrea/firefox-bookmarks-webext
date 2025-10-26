@@ -411,6 +411,143 @@ describe("bookmarks module", () => {
 
             return lock_bookmarks();
         });
+
+        it("should persist pending changes before locking completes", async () => {
+            const password = "some password";
+            const salt = "some salt";
+            const created_node_id = "created node id";
+            const child_nodes: Bookmarks.BookmarkTreeNode[] = [
+                {
+                    id: "child-id",
+                    type: "bookmark",
+                    title: "updated bookmark",
+                    url: "https://example.com",
+                },
+            ];
+            const pruned_child_nodes: PrunedNode[] = [
+                {
+                    kind: "bookmark",
+                    title: child_nodes[0].title,
+                    url: child_nodes[0].url as string,
+                },
+            ];
+
+            const private_bookmarks: PrivateBookmarks = {
+                title: "Initial title",
+                parent_node_id: "",
+                index_in_parent_node: 0,
+                salt,
+                encrypted_child_nodes: await encrypted(JSON.stringify([]), password + salt),
+            };
+            const updated_ciphertext = await encrypted(
+                JSON.stringify(pruned_child_nodes),
+                password + salt
+            );
+
+            mockBrowser.storage.local.get.expect(BOOKMARKS_NODE_ID_STORAGE_KEY).andResolve({
+                [BOOKMARKS_NODE_ID_STORAGE_KEY]: null,
+            });
+            mockBrowser.storage.local.get.expect(LEGACY_BOOKMARKS_STORAGE_KEY).andResolve({
+                [LEGACY_BOOKMARKS_STORAGE_KEY]: null,
+            });
+            mockBrowser.storage.local.get.expect(BOOKMARKS_STORAGE_KEY).andResolve({
+                [BOOKMARKS_STORAGE_KEY]: private_bookmarks,
+            });
+
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "busy-status-begin",
+            } as BusyStatusChangeMessage);
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "busy-status-end",
+            } as BusyStatusChangeMessage);
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "lock-status-change",
+                password,
+            } as LockStatusChangeMessage);
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "busy-status-begin",
+            } as BusyStatusChangeMessage);
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "busy-status-end",
+            } as BusyStatusChangeMessage);
+            mockBrowser.runtime.sendMessage.expect({
+                kind: "lock-status-change",
+                password: "",
+            } as LockStatusChangeMessage);
+
+            mockBrowser.bookmarks.create
+                .expect({
+                    type: "folder",
+                    title: private_bookmarks.title,
+                    parentId: undefined,
+                    index: undefined,
+                })
+                .andResolve({ id: created_node_id, title: private_bookmarks.title });
+
+            mockBrowser.storage.local.set.expect({
+                [BOOKMARKS_NODE_ID_STORAGE_KEY]: created_node_id,
+            });
+
+            await unlock_bookmarks(password);
+
+            mockBrowser.storage.local.get.expect(BOOKMARKS_NODE_ID_STORAGE_KEY).andResolve({
+                [BOOKMARKS_NODE_ID_STORAGE_KEY]: created_node_id,
+            });
+            mockBrowser.storage.local.get.expect(BOOKMARKS_NODE_ID_STORAGE_KEY).andResolve({
+                [BOOKMARKS_NODE_ID_STORAGE_KEY]: created_node_id,
+            });
+            mockBrowser.storage.local.get.expect(BOOKMARKS_STORAGE_KEY).andResolve({
+                [BOOKMARKS_STORAGE_KEY]: private_bookmarks,
+            });
+            mockBrowser.bookmarks.getSubTree
+                .expect(created_node_id)
+                .andResolve([
+                    { id: created_node_id, title: private_bookmarks.title, children: child_nodes },
+                ]);
+            mockBrowser.storage.local.set.expect({
+                [BOOKMARKS_STORAGE_KEY]: {
+                    title: private_bookmarks.title,
+                    parent_node_id: private_bookmarks.parent_node_id,
+                    index_in_parent_node: private_bookmarks.index_in_parent_node,
+                    salt: private_bookmarks.salt,
+                    encrypted_child_nodes: updated_ciphertext,
+                } as PrivateBookmarks,
+            });
+
+            mockBrowser.storage.local.set.expect({
+                [BOOKMARKS_NODE_ID_STORAGE_KEY]: null,
+            });
+
+            mockBrowser.storage.local.get.expect(BOOKMARKS_STORAGE_KEY).andResolve({
+                [BOOKMARKS_STORAGE_KEY]: {
+                    title: private_bookmarks.title,
+                    parent_node_id: private_bookmarks.parent_node_id,
+                    index_in_parent_node: private_bookmarks.index_in_parent_node,
+                    salt: private_bookmarks.salt,
+                    encrypted_child_nodes: updated_ciphertext,
+                } as PrivateBookmarks,
+            });
+            mockBrowser.bookmarks.get.expect(created_node_id).andResolve([
+                {
+                    id: created_node_id,
+                    title: "Locked title",
+                    parentId: "Locked parent",
+                    index: 42,
+                },
+            ]);
+            mockBrowser.storage.local.set.expect({
+                [BOOKMARKS_STORAGE_KEY]: {
+                    title: "Locked title",
+                    parent_node_id: "Locked parent",
+                    index_in_parent_node: 42,
+                    salt: private_bookmarks.salt,
+                    encrypted_child_nodes: updated_ciphertext,
+                } as PrivateBookmarks,
+            });
+            mockBrowser.bookmarks.removeTree.expect(created_node_id);
+
+            await lock_bookmarks();
+        });
     });
 
     describe("saving bookmarks", () => {

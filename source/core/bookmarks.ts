@@ -13,6 +13,8 @@ import { extension_version, Version } from "./version";
 export const BOOKMARKS_STORAGE_KEY = "bookmarks";
 export const BOOKMARKS_NODE_ID_STORAGE_KEY = "bookmarks_node_id";
 
+let unlocked_session_password: string | null = null;
+
 export interface PrivateBookmarks {
     title: string;
     parent_node_id: string;
@@ -234,6 +236,7 @@ export async function unlock_bookmarks(
     }
 
     await set_in_storage(BOOKMARKS_NODE_ID_STORAGE_KEY, node.id);
+    unlocked_session_password = password;
     await send_message({ kind: "lock-status-change", password });
 }
 
@@ -242,6 +245,11 @@ export async function lock_bookmarks(): Promise<void> {
     if (node_id === null) {
         return;
     }
+
+    if (unlocked_session_password !== null) {
+        await save_bookmarks(unlocked_session_password);
+    }
+    unlocked_session_password = null;
 
     await set_in_storage(BOOKMARKS_NODE_ID_STORAGE_KEY, null);
     await send_message({ kind: "lock-status-change", password: "" });
