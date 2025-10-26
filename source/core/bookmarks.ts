@@ -114,6 +114,11 @@ export async function change_password(
     );
 
     await set_in_storage(BOOKMARKS_STORAGE_KEY, bookmarks);
+
+    const bookmarks_node_id = await get_from_storage<string>(BOOKMARKS_NODE_ID_STORAGE_KEY);
+    if (bookmarks_node_id !== null) {
+        await send_message({ kind: "lock-status-change", password: new_password });
+    }
 }
 
 function pruned_node_size(node: PrunedNode): number {

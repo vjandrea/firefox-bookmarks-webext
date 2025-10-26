@@ -101,6 +101,13 @@ describe("bookmarks module", () => {
         mockBrowser.storage.local.get
             .expect(BOOKMARKS_STORAGE_KEY)
             .andResolve({ [BOOKMARKS_STORAGE_KEY]: { encrypted_child_nodes: ciphertext, salt } });
+        mockBrowser.storage.local.get
+            .expect(BOOKMARKS_NODE_ID_STORAGE_KEY)
+            .andResolve({ [BOOKMARKS_NODE_ID_STORAGE_KEY]: "some node id" });
+        mockBrowser.runtime.sendMessage.expect({
+            kind: "lock-status-change",
+            password: new_password,
+        } as LockStatusChangeMessage);
 
         mockBrowser.storage.local.set.spy(async items => {
             const new_ciphertext = items[BOOKMARKS_STORAGE_KEY].encrypted_child_nodes;
